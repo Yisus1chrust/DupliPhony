@@ -1,0 +1,123 @@
+cmake_minimum_required(VERSION 3.22)
+
+project(DupliPhony VERSION 1.0.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(APPLE)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS deployment version")
+endif()
+
+# ------------------------------------------------------------------------------
+# JUCE 8 Acquisition (uses local ./JUCE submodule if present, otherwise FetchContent)
+# ------------------------------------------------------------------------------
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/JUCE/CMakeLists.txt")
+    message(STATUS "[DupliPhony] Using local JUCE directory: ${CMAKE_CURRENT_SOURCE_DIR}/JUCE")
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/JUCE" JUCE)
+else()
+    include(FetchContent)
+    set(JUCE_GIT_TAG "8.0.6" CACHE STRING "JUCE 8 tag to fetch when ./JUCE submodule is absent")
+    message(STATUS "[DupliPhony] Fetching JUCE ${JUCE_GIT_TAG} via FetchContent...")
+    FetchContent_Declare(
+        JUCE
+        GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+        GIT_TAG        ${JUCE_GIT_TAG}
+        GIT_SHALLOW    TRUE
+    )
+    FetchContent_MakeAvailable(JUCE)
+endif()
+
+# ------------------------------------------------------------------------------
+# Embedded Production Web UI Bundle (generated via `npm run build` + `node scripts/package-web-ui.mjs`)
+# ------------------------------------------------------------------------------
+set(DUPLIPHONY_WEB_UI_ZIP "${CMAKE_BINARY_DIR}/web_ui.zip" CACHE FILEPATH "Path to zipped Vite dist/ bundle")
+
+if(NOT EXISTS "${DUPLIPHONY_WEB_UI_ZIP}")
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/dist/index.html")
+        find_program(NODE_EXECUTABLE node)
+        if(NODE_EXECUTABLE)
+            message(STATUS "[DupliPhony] Packaging dist/ into ${DUPLIPHONY_WEB_UI_ZIP}...")
+            execute_process(
+                COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/package-web-ui.mjs"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/dist" "${DUPLIPHONY_WEB_UI_ZIP}"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                RESULT_VARIABLE PACK_RESULT
+            )
+            if(NOT PACK_RESULT EQUAL 0)
+                message(FATAL_ERROR "[DupliPhony] Failed to package web_ui.zip from dist/.")
+            endif()
+        endif()
+    endif()
+endif()
+
+if(NOT EXISTS "${DUPLIPHONY_WEB_UI_ZIP}")
+    message(FATAL_ERROR
+        "[DupliPhony] Missing ${DUPLIPHONY_WEB_UI_ZIP}.\n"
+        "Run 'npm run build && node scripts/package-web-ui.mjs dist build/web_ui.zip' before configuring CMake."
+    )
+endif()
+
+juce_add_binary_data(DupliPhonyWebUI
+    HEADER_NAME "DupliPhonyWebUI.h"
+    NAMESPACE DupliPhonyWebUI
+    SOURCES "${DUPLIPHONY_WEB_UI_ZIP}"
+)
+set_target_properties(DupliPhonyWebUI PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
+
+# ------------------------------------------------------------------------------
+# Plugin Targets (AU + VST3 + Standalone on macOS; VST3 + Standalone on Windows/Linux)
+# ------------------------------------------------------------------------------
+if(APPLE)
+    set(DUPLIPHONY_FORMATS AU VST3 Standalone)
+else()
+    set(DUPLIPHONY_FORMATS VST3 Standalone)
+endif()
+
+juce_add_plugin(DupliPhony
+    COMPANY_NAME "Modular Sound Technologies"
+    COMPANY_WEBSITE "https://github.com/Yisus1chrust/DupliPhony"
+    BUNDLE_ID "com.modularsoundtechnologies.dupliphony"
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+    COPY_PLUGIN_AFTER_BUILD FALSE
+    PLUGIN_MANUFACTURER_CODE MstD
+    PLUGIN_CODE DplP
+    FORMATS ${DUPLIPHONY_FORMATS}
+    PRODUCT_NAME "DupliPhony"
+    NEEDS_WEB_BROWSER TRUE
+    NEEDS_WEBVIEW2 TRUE
+)
+
+target_sources(DupliPhony
+    PRIVATE
+        Source/PluginProcessor.h
+        Source/PluginProcessor.cpp
+        Source/PluginEditor.h
+        Source/PluginEditor.cpp
+)
+
+target_compile_definitions(DupliPhony
+    PUBLIC
+        JUCE_WEB_BROWSER=1
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0
+        JUCE_DISPLAY_SPLASH_SCREEN=0
+        $<$<BOOL:${WIN32}>:JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1>
+)
+
+target_link_libraries(DupliPhony
+    PRIVATE
+        DupliPhonyWebUI
+        juce::juce_audio_utils
+        juce::juce_dsp
+        juce::juce_gui_extra
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags
+)

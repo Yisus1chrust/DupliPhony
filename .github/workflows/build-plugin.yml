@@ -1,0 +1,115 @@
+name: Build DupliPhony Audio Plugin (JUCE 8)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    name: macOS (AU + VST3 + Standalone)
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install web dependencies & build production UI
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+          node scripts/package-web-ui.mjs dist build/web_ui.zip
+
+      - name: Configure CMake (JUCE 8 Universal arm64 + x86_64)
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DDUPLIPHONY_WEB_UI_ZIP="${{ github.workspace }}/build/web_ui.zip"
+
+      - name: Build AU, VST3 & Standalone targets
+        run: |
+          cmake --build build --config Release --target DupliPhony_All --parallel $(sysctl -n hw.ncpu)
+
+      - name: Stage & ad-hoc sign macOS plugin bundles
+        run: |
+          mkdir -p artifacts/macOS
+          cp -R build/DupliPhony_artefacts/Release/AU/DupliPhony.component artifacts/macOS/
+          cp -R build/DupliPhony_artefacts/Release/VST3/DupliPhony.vst3 artifacts/macOS/
+          cp -R build/DupliPhony_artefacts/Release/Standalone/DupliPhony.app artifacts/macOS/
+          codesign --force --deep --sign - artifacts/macOS/DupliPhony.component
+          codesign --force --deep --sign - artifacts/macOS/DupliPhony.vst3
+          codesign --force --deep --sign - artifacts/macOS/DupliPhony.app
+          ls -la artifacts/macOS
+
+      - name: Upload macOS plugin artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DupliPhony-macOS-AU-VST3-Standalone
+          path: artifacts/macOS
+          retention-days: 30
+
+  build-windows:
+    name: Windows (VST3 + Standalone)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install web dependencies & build production UI
+        shell: pwsh
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+          node scripts/package-web-ui.mjs dist build/web_ui.zip
+
+      - name: Install Microsoft.Web.WebView2 NuGet package
+        shell: pwsh
+        run: |
+          $nugetDir = "${{ github.workspace }}\_deps\Nuget"
+          New-Item -ItemType Directory -Force -Path $nugetDir | Out-Null
+          nuget install Microsoft.Web.WebView2 -OutputDirectory $nugetDir
+
+      - name: Configure CMake (JUCE 8 Visual Studio 2022 x64)
+        shell: pwsh
+        run: |
+          cmake -B build -G "Visual Studio 17 2022" -A x64 `
+            -DJUCE_WEBVIEW2_PACKAGE_LOCATION="${{ github.workspace }}/_deps/Nuget" `
+            -DDUPLIPHONY_WEB_UI_ZIP="${{ github.workspace }}/build/web_ui.zip"
+
+      - name: Build VST3 & Standalone targets
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --target DupliPhony_All --parallel
+
+      - name: Stage Windows plugin binaries
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts/Windows | Out-Null
+          Copy-Item -Recurse -Force build/DupliPhony_artefacts/Release/VST3/DupliPhony.vst3 artifacts/Windows/
+          Copy-Item -Force build/DupliPhony_artefacts/Release/Standalone/DupliPhony.exe artifacts/Windows/
+          Get-ChildItem artifacts/Windows
+
+      - name: Upload Windows plugin artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DupliPhony-Windows-VST3-Standalone
+          path: artifacts/Windows
+          retention-days: 30

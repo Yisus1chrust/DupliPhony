@@ -14,6 +14,13 @@ import {
   PresetRecord,
   saveStoredPresets,
 } from './state/presetSchema';
+import {
+  addJuceEventListener,
+  emitJuceEvent,
+  hydrateStateFromJuce,
+  hydrateTelemetryFromJuce,
+  isJuceNativeRuntime,
+} from './bridge/juceBridge';
 import { AudioSourceDock } from './ui/AudioSourceDock';
 import { DupliPhonyCabinet } from './ui/DupliPhonyCabinet';
 
@@ -61,8 +68,45 @@ export default function App() {
     loadedFileName: null as string | null,
   });
 
-  // Boot DSP engine instance once
+  const nativeJuceRef = useRef<boolean>(isJuceNativeRuntime());
+  const suppressNextNativeEmitRef = useRef<boolean>(false);
+
+  // Boot either the native JUCE 8 WebView bridge or the Web Audio DSP engine
   useEffect(() => {
+    if (nativeJuceRef.current) {
+      const offSync = addJuceEventListener('dupliphony:syncState', (payload) => {
+        const nextState = hydrateStateFromJuce(payload);
+        if (!nextState) return;
+        suppressNextNativeEmitRef.current = true;
+        setPluginState(nextState);
+      });
+
+      const offTelemetry = addJuceEventListener('dupliphony:telemetry', (payload) => {
+        const t = hydrateTelemetryFromJuce(payload, telemetryRef.current);
+        if (!t) return;
+        telemetryRef.current = t;
+        setUiTelemetry({
+          detectedHz: t.detectedHz,
+          confidence: t.confidence,
+          latencyMs: t.latencyMs,
+          humanizeLagMs: t.humanizeLagMs,
+          dryMutedInMix: t.dryMutedInMix,
+          activeVoiceHue: t.activeVoiceHue,
+          micError: null,
+          loadedFileName: null,
+        });
+      });
+
+      // Notify C++ editor that JS listeners are active, and push initial UI state
+      emitJuceEvent('dupliphony:uiReady', { ready: true });
+      emitJuceEvent('dupliphony:syncStateFromUI', pluginState);
+
+      return () => {
+        offSync();
+        offTelemetry();
+      };
+    }
+
     const engine = new DupliPhonyEngine(pluginState);
     engineRef.current = engine;
 
@@ -90,9 +134,17 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Push PluginState updates to DSP engine + localStorage persistence
+  // Push PluginState updates to JUCE C++ host or Web Audio DSP engine + localStorage persistence
   useEffect(() => {
-    engineRef.current?.updateState(pluginState);
+    if (nativeJuceRef.current) {
+      if (suppressNextNativeEmitRef.current) {
+        suppressNextNativeEmitRef.current = false;
+      } else {
+        emitJuceEvent('dupliphony:syncStateFromUI', pluginState);
+      }
+    } else {
+      engineRef.current?.updateState(pluginState);
+    }
     persistActivePluginState(pluginState, activePresetId);
   }, [pluginState, activePresetId]);
 
@@ -212,7 +264,8 @@ export default function App() {
   };
 
   const showPrototypeDemoBar =
-    import.meta.env.DEV || import.meta.env.VITE_PROTOTYPE_DEMO === 'true';
+    !nativeJuceRef.current &&
+    (import.meta.env.DEV || import.meta.env.VITE_PROTOTYPE_DEMO === 'true');
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>(() => ({
