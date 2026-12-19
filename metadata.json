@@ -1,0 +1,6 @@
+{
+  "name": "DupliPhony — Modular Sound Technologies",
+  "description": "Real-time melodic doubler and resynthesizer audio plugin prototype by Modular Sound Technologies.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
