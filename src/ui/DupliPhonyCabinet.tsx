@@ -215,7 +215,7 @@ export const DupliPhonyCabinet: React.FC<DupliPhonyCabinetProps> = ({
 
         {/* Inner Chassis — Strict 70 / 30 Hardware Proportions */}
         <div className="relative flex-1 min-h-0 flex flex-col rounded-[7px] bg-[#0e0d0b] border border-[#28241e] p-2 shadow-[inset_0_4px_16px_rgba(0,0,0,0.9)]">
-          <div className="grid flex-1 min-h-0 grid-cols-[minmax(0,69.5fr)_minmax(0,30.5fr)] gap-2 items-stretch">
+          <div className="grid flex-1 min-h-0 grid-cols-[minmax(0,70fr)_minmax(0,30fr)] gap-2 items-stretch">
             {/* ==================== LEFT 70% — DUAL-TUBE STAGE & FX RAILS ==================== */}
             <div className="flex flex-col justify-between gap-1.5 min-w-0 min-h-0">
               {/* Top Brand & Power Header */}
