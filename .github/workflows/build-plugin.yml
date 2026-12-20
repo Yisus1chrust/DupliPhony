@@ -7,6 +7,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-macos:
     name: macOS (AU + VST3 + Standalone)
@@ -21,11 +24,11 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Install web dependencies & build production UI
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm run build
           node scripts/package-web-ui.mjs dist build/web_ui.zip
 
@@ -38,29 +41,39 @@ jobs:
 
       - name: Build AU, VST3 & Standalone targets
         run: |
-          cmake --build build --config Release --target DupliPhony_All --parallel $(sysctl -n hw.ncpu)
+          cmake --build build --config Release --target DupliPhony_All --parallel 2
 
-      - name: Stage & ad-hoc sign macOS plugin bundles
+      - name: Sign and notarize universal bundles and installer
+        env:
+          MACOS_CERTS_P12_BASE64: ${{ secrets.MACOS_CERTS_P12_BASE64 }}
+          MACOS_CERTS_PASSWORD: ${{ secrets.MACOS_CERTS_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          mkdir -p artifacts/macOS
-          cp -R build/DupliPhony_artefacts/Release/AU/DupliPhony.component artifacts/macOS/
-          cp -R build/DupliPhony_artefacts/Release/VST3/DupliPhony.vst3 artifacts/macOS/
-          cp -R build/DupliPhony_artefacts/Release/Standalone/DupliPhony.app artifacts/macOS/
-          codesign --force --deep --sign - artifacts/macOS/DupliPhony.component
-          codesign --force --deep --sign - artifacts/macOS/DupliPhony.vst3
-          codesign --force --deep --sign - artifacts/macOS/DupliPhony.app
-          ls -la artifacts/macOS
-
-      - name: Upload macOS plugin artifacts
-        uses: actions/upload-artifact@v4
+          root=build/DupliPhony_artefacts/Release
+          mkdir stage
+          for bundle in AU/DupliPhony.component VST3/DupliPhony.vst3 Standalone/DupliPhony.app; do
+            lipo "$root/$bundle/Contents/MacOS/DupliPhony" -verify_arch arm64 x86_64
+            ditto "$root/$bundle" "stage/${bundle##*/}"
+          done
+          bash packaging/macos-sign-notarize.sh stage DupliPhony com.modularsoundtechnologies.dupliphony 1.0.0
+          test -s macos-signed/DupliPhony-macOS-Installer.pkg
+          test -s macos-signed/DupliPhony-macOS-Manual-Install.zip
+      - name: Restore keychains and remove signing material
+        if: always() && hashFiles('packaging/macos-sign-notarize.sh') != ''
+        run: bash packaging/macos-sign-notarize.sh --cleanup
+      - uses: actions/upload-artifact@v6
         with:
-          name: DupliPhony-macOS-AU-VST3-Standalone
-          path: artifacts/macOS
-          retention-days: 30
+          name: DupliPhony-macOS-Signed-Installer
+          path: |
+            macos-signed/DupliPhony-macOS-Installer.pkg
+            macos-signed/DupliPhony-macOS-Manual-Install.zip
+          if-no-files-found: error
 
   build-windows:
     name: Windows (VST3 + Standalone)
-    runs-on: windows-latest
+    runs-on: windows-2022
 
     steps:
       - name: Checkout repository (with submodules)
@@ -71,12 +84,12 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Install web dependencies & build production UI
         shell: pwsh
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm run build
           node scripts/package-web-ui.mjs dist build/web_ui.zip
 
@@ -97,7 +110,7 @@ jobs:
       - name: Build VST3 & Standalone targets
         shell: pwsh
         run: |
-          cmake --build build --config Release --target DupliPhony_All --parallel
+          cmake --build build --config Release --target DupliPhony_All --parallel 2
 
       - name: Stage Windows plugin binaries
         shell: pwsh
@@ -113,3 +126,35 @@ jobs:
           name: DupliPhony-Windows-VST3-Standalone
           path: artifacts/Windows
           retention-days: 30
+          if-no-files-found: error
+
+  build-linux:
+    name: Linux (VST3 + Standalone)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install JUCE headers and build embedded UI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype6-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libgl1-mesa-dev libgtk-3-dev libwebkit2gtk-4.1-dev
+          npm ci --no-audit --no-fund
+          npm run build
+          node scripts/package-web-ui.mjs dist build/web_ui.zip
+      - name: Build and archive native targets with executable permissions
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 2 --target DupliPhony_VST3 DupliPhony_Standalone
+          root=build/DupliPhony_artefacts/Release
+          test -x "$root/Standalone/DupliPhony"
+          test -s "$root/VST3/DupliPhony.vst3/Contents/x86_64-linux/DupliPhony.so"
+          tar -czf DupliPhony-Linux.tar.gz -C "$root" VST3/DupliPhony.vst3 Standalone/DupliPhony
+      - uses: actions/upload-artifact@v6
+        with:
+          name: DupliPhony-Linux-VST3-Standalone
+          path: DupliPhony-Linux.tar.gz
+          if-no-files-found: error
