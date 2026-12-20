@@ -130,7 +130,10 @@ target_link_libraries(DupliPhony
 )
 
 option(DUPLIPHONY_TESTS "Build the offline sampler test harness" OFF)
-if(DUPLIPHONY_TESTS)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND "$ENV{GITHUB_ACTIONS}" STREQUAL "true")
+    set(PIANO_CI ON)
+endif()
+if(DUPLIPHONY_TESTS OR PIANO_CI)
     enable_testing()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_executable(SamplerTests tests/SamplerTests.cpp)
@@ -139,4 +142,16 @@ if(DUPLIPHONY_TESTS)
     target_link_libraries(SamplerTests PRIVATE DupliPhony)
     add_test(NAME sampler.pipeline COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_samples.py $<TARGET_FILE:SamplerTests>)
+    if(PIANO_CI)
+        set(PIANO_DEP_CHECK --available-only)
+    endif()
+    add_test(NAME sampler.piano COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_reference_voice.py $<TARGET_FILE:SamplerTests> ${PIANO_DEP_CHECK})
+    if(PIANO_CI)
+        set_tests_properties(sampler.piano PROPERTIES SKIP_RETURN_CODE 77)
+        add_custom_target(PianoIntegration
+            COMMAND ${CMAKE_CTEST_COMMAND} -V -R sampler.piano
+            DEPENDS SamplerTests VERBATIM)
+        add_dependencies(DupliPhony_VST3 PianoIntegration)
+    endif()
 endif()

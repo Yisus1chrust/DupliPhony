@@ -7,12 +7,107 @@ static void check(bool ok, const char* label)
     if (!ok) throw std::runtime_error(label);
 }
 
-int main()
+static int piano(SamplerEngine &engine, int id)
+{
+    for (int step = -1; step < 3; ++step)
+        for (int velocity : {1, 48, 49, 95, 96, 127})
+        {
+            const auto *z = engine.select(id, 60, velocity, step, 0);
+            check(z && z->step == step && z->low <= velocity && velocity <= z->high, "MODEL/layer");
+            check(z->pitched && std::abs(z->root - 60) < .06 && bool(z->end) == (step < 0 || velocity < 96),
+                  "root/loop");
+            for (int note : {55, 67})
+            {
+                check(engine.select(id, note, velocity, step, 0) == z &&
+                          engine.start(id, note, velocity, step, 0),
+                      "C4 fallback");
+                float l, r;
+                auto hz = float(juce::MidiMessage::getMidiNoteInHertz(note));
+                double re = 0, im = 0, energy = 0;
+                for (int i = 0; i < 24000; ++i)
+                {
+                    engine.render(hz, 0, l, r);
+                    if (i < 384)
+                        check(l == z->audio.getSample(0, i), "attack");
+                    if (i < 4800)
+                        continue;
+                    auto angle = juce::MathConstants<double>::twoPi * hz * i / 48000;
+                    re += l * std::cos(angle);
+                    im += l * std::sin(angle);
+                    energy += l * l;
+                }
+                check(energy > .1 && 2 * (re * re + im * im) > .3 * 19200 * energy, "missing-note pitch");
+            }
+        }
+    std::cout << "PASS C4 anchor + Grand/Tine/Clav x 3 layers; G3/G4 fallback and attacks\n";
+
+    DupliPhonyAudioProcessor plugin;
+    for (auto mode : {"mono", "poly"})
+    {
+        plugin.prepareToPlay(48000, 256);
+        auto state = juce::JSON::parse(
+            R"({"power":true,"voiceId":"piano_electric_piano","mix":1,"liveMute":true,"doublerVol":1,"outputTrim":1})");
+        state.getDynamicObject()->setProperty("mode", mode);
+        plugin.applyUiStateFromVar(state);
+        juce::AudioBuffer<float> audio(2, 256);
+        juce::MidiBuffer midi;
+        float peak = 0;
+        for (int b = 0; b < 450; ++b)
+        {
+            audio.clear();
+            if (b == 100)
+                midi.addEvent(juce::MidiMessage::noteOn(1, 60, 1.f), 0);
+            plugin.processBlock(audio, midi);
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < 256; ++i)
+                {
+                    auto sample = audio.getSample(ch, i);
+                    check(std::isfinite(sample), "nonfinite piano");
+                    peak = std::max(peak, std::abs(sample));
+                }
+        }
+        std::cout << mode << " peak " << peak << " (" << 20 * std::log10(peak) << " dBFS)" << std::endl;
+        check(peak > .1f && peak <= .891251f, "piano limiter");
+        plugin.releaseResources();
+    }
+    plugin.prepareToPlay(48000, 256);
+    plugin.applyUiStateFromVar(juce::JSON::parse(
+        R"({"power":true,"voiceId":"piano_electric_piano","liveMute":false,"mix":0.5,"liveVol":1,"mode":"poly"})"));
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> audio(2, 256);
+    double dc = 0;
+    float initial = 0;
+    for (int b = 0; b < 800; ++b)
+    {
+        if (b == 150)
+            midi.addEvent(juce::MidiMessage::noteOn(1, 60, .55f), 0);
+        for (int ch = 0; ch < 2; ++ch)
+            std::fill_n(audio.getWritePointer(ch), 256, b >= 200 ? .2f : 0.f);
+        plugin.processBlock(audio, midi);
+        if (b >= 200 && b < 220)
+            initial = std::max(initial, audio.getMagnitude(0, 256));
+        if (b >= 425)
+            for (int i = 0; i < 256; ++i)
+                dc += audio.getSample(0, i) / 96000.;
+    }
+    std::cout << "DC step peak=" << initial << " settled mean=" << dc << std::endl;
+    check(initial>.1f && std::abs(dc)<.001,"piano DC rejection");
+    plugin.releaseResources();
+    return 0;
+}
+
+int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
     SamplerEngine engine;
     check(engine.load(juce::File(juce::SystemStats::getEnvironmentVariable("DUPLIPHONY_SAMPLE_MAP", {}))), "load bank");
     engine.prepare(48000);
+    const int keys = engine.voice("piano_electric_piano");
+    if (argc == 2 && juce::String(argv[1]) == "--piano")
+    {
+        check(keys >= 0, "populated piano missing");
+        return piano(engine,keys);
+    }
     const int guitar = engine.voice("electric_guitar"), anchor = engine.voice("whistle"), dog = engine.voice("dog_bark");
     check(guitar >= 0 && anchor >= 0 && dog >= 0 && engine.voice("missing") == -1, "voice IDs");
     for (int velocity : {1,48,49,95,96,127})
