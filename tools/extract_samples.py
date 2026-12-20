@@ -80,13 +80,15 @@ def main():
     parser.add_argument('input', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--channels', type=int, choices=[1, 2], default=2)
+    parser.add_argument('--settled', action='store_true', help='Measure pitch after 500 ms on long synthesized gestures')
+    parser.add_argument('--split', action='store_true', help='Write one bank per voice')
     parser.add_argument('--dry-run', action='store_true', help='Analyse and print metadata; write nothing')
     args = parser.parse_args()
     source, dest = args.input.resolve(), args.output.resolve()
     if not source.is_dir() or source.is_relative_to(ROOT) or dest.is_relative_to(ROOT) or dest.is_relative_to(source):
         parser.error('Use separate external input and output directories')
     catalog = json.loads(MANIFEST.read_text(encoding='utf8'))
-    zones = []
+    banks = {}
     for voice in catalog['voices']:
         for slot in voice['slots']:
             folder = source / voice['id'] / slot['id']
@@ -95,8 +97,13 @@ def main():
                     continue
                 if not path.resolve().is_relative_to(source):
                     parser.error('Media must be inside INPUT')
+                output_dir = dest / voice['id'] if args.split else dest
+                zones = banks.setdefault(output_dir, [])
                 a = decode(path, args.channels)
-                hz = fundamental(a[:, np.argmax(np.sum(a*a, axis=0))])
+                channel = a[:, np.argmax(np.sum(a*a, axis=0))]
+                if args.settled and len(channel) >= RATE and voice['id'] != 'piano_electric_piano':
+                    channel = channel[RATE//2:]
+                hz = fundamental(channel)
                 start, end = loop_points(a, hz) if slot['loop'] else (0, 0)
                 db = {48: -9, 95: -4}.get(slot['velocity'][1], -1)
                 a *= min(.89125, 10**(db/20))/abs(a).max()
@@ -106,18 +113,23 @@ def main():
                     velocity=slot['velocity'], root=root, f0=hz, loopStart=start, loopEnd=end,
                     novelty=voice['category']=='funny', gainCap=voice['gainCap'], frames=len(a)))
                 if not args.dry_run:
-                    dest.mkdir(parents=True, exist_ok=True)
-                    with (dest/name).open('xb') as output:
+                    output_dir.mkdir(parents=True, exist_ok=True)
+                    with (output_dir/name).open('xb') as output:
                         sf.write(output, a, RATE, format='WAV', subtype='PCM_24')
-    if not zones:
+    if not banks:
         parser.error('No matching captures; check voice and slot IDs')
+    for folder, zones in banks.items():
+        emit(folder, zones, args.dry_run)
+
+
+def emit(dest, zones, dry_run):
     text = json.dumps(dict(version=1, sampleRate=RATE, zones=zones), indent=2, allow_nan=False)
-    if args.dry_run:
+    if dry_run:
         print(text)
     else:
         with (dest/'sample_map.json').open('x') as out:
             print(text, file=out)
-        print(f'Wrote {len(zones)} zones')
+        print(f'Wrote {len(zones)} zones to {dest}')
 
 
 if __name__ == '__main__':
