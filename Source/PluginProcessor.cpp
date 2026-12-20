@@ -50,6 +50,11 @@ DupliPhonyAudioProcessor::DupliPhonyAudioProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "DUPLIPHONY_PARAMETERS", createParameterLayout())
 {
+    const auto path = juce::SystemStats::getEnvironmentVariable ("DUPLIPHONY_SAMPLE_MAP", {});
+    const auto index = juce::File::isAbsolutePath (path) ? juce::File (path)
+        : juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+              .getChildFile ("DupliPhony/Samples/sample_map.json");
+    if (sampler.load (index)) sampleVoice.store (sampler.voice ("whistle"));
     dspParams.liveInputGate.amount.store (0.18f);
     dspParams.liveTiltEq.amount.store (0.52f);
     dspParams.liveCompressor.amount.store (0.36f);
@@ -105,7 +110,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout DupliPhonyAudioProcessor::cr
 }
 
 const juce::String DupliPhonyAudioProcessor::getName() const { return JucePlugin_Name; }
-bool DupliPhonyAudioProcessor::acceptsMidi() const { return false; }
+bool DupliPhonyAudioProcessor::acceptsMidi() const { return true; }
 bool DupliPhonyAudioProcessor::producesMidi() const { return false; }
 bool DupliPhonyAudioProcessor::isMidiEffect() const { return false; }
 double DupliPhonyAudioProcessor::getTailLengthSeconds() const { return 1.5; }
@@ -156,6 +161,8 @@ void DupliPhonyAudioProcessor::prepareToPlay (double sampleRate, int samplesPerB
     tiltStateL = tiltStateR = 0.0f;
     compEnv = 0.0f;
     formantIc1L = formantIc2L = formantIc1R = formantIc2R = 0.0f;
+    sampler.prepare (sampleRate);
+    midiKey = lastKey = lastBank = lastStep = -1;
     limiterGain = 1.0f;
 
     setLatencySamples (dspParams.precisionLatency.load (std::memory_order_relaxed) ? 512 : 128);
@@ -186,6 +193,7 @@ bool DupliPhonyAudioProcessor::isBusesLayoutSupported (const BusesLayout& layout
 void DupliPhonyAudioProcessor::updateVoiceClassification (const juce::String& voiceId)
 {
     const auto id = voiceId.toLowerCase();
+    sampleVoice.store (sampler.voice (id));
     VoiceTimbre timbre = VoiceTimbre::Whistle;
     bool novelty = false;
     float hue = 186.0f;
@@ -524,7 +532,8 @@ float DupliPhonyAudioProcessor::generateVoiceSample (VoiceTimbre timbre, float p
 
 void DupliPhonyAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
 {
-    juce::ignoreUnused (midiMessages);
+    auto event = midiMessages.cbegin();
+    const int bank = sampleVoice.load();
     juce::ScopedNoDenormals noDenormals;
 
     const int numSamples = buffer.getNumSamples();
@@ -632,8 +641,27 @@ void DupliPhonyAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     float inSqSum = 0.0f, inPeakBlock = 0.0f;
     float dblSqSum = 0.0f, dblPeakBlock = 0.0f;
 
+    const int step = dspParams.doublerInstrumentFx.enabled.load() ? int (std::round (2 * instP1)) : -1;
+    if (!powerOn || bank != lastBank) sampler.stop();
     for (int i = 0; i < numSamples; ++i)
     {
+        bool retrigger = false;
+        while (event != midiMessages.cend() && (*event).samplePosition <= i)
+        {
+            const auto m = *event++;
+            if (m.numBytes < 3) continue;
+            const int type = m.data[0] & 0xf0;
+            if (type == 0x90 && m.data[2] != 0)
+            {
+                midiKey = m.data[1];
+                midiVelocity = m.data[2];
+                midiHz = float (juce::MidiMessage::getMidiNoteInHertz (midiKey));
+                retrigger = true;
+            }
+            else if (((type == 0x80 || type == 0x90) && midiKey == m.data[1])
+                     || (type == 0xb0 && (m.data[1] == 120 || m.data[1] == 123)))
+                midiKey = -1;
+        }
         const float brightness = colour.getNextValue();
         const float drive = driveMix.getNextValue();
         smLiveVol += (targetLiveVol - smLiveVol) * smoothCoeff;
@@ -774,7 +802,8 @@ void DupliPhonyAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
                 ? ((octP1 < 0.33f) ? 0.5f : (octP1 > 0.67f ? 2.0f : 1.0f))
                 : 1.0f;
 
-            const float baseFreq = std::clamp (smoothedFreqHz * octaveRatio * vibRatio, 40.0f, 3600.0f);
+            const bool useMidi = bank >= 0 && midiKey >= 0;
+            const float baseFreq = useMidi ? midiHz * octaveRatio * vibRatio : std::clamp (smoothedFreqHz * octaveRatio * vibRatio, 40.0f, 3600.0f);
             const float spreadDetune = spreadOn ? (1.0f + spreadAmt * 0.0085f) : 1.0f;
 
             oscPhaseL += kTwoPi * (baseFreq / spreadDetune) / sr;
@@ -790,15 +819,39 @@ void DupliPhonyAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             if (fifthPhase >= kTwoPi) fifthPhase -= kTwoPi;
 
             const bool confLocked = (trackedConfidence >= pitchConfThresh);
-            const float targetDblEnv = confLocked ? std::min (1.0f, inputEnvelope * 3.4f) : 0.0f;
+            const float targetDblEnv = useMidi ? float (midiVelocity) / 127.0f : confLocked ? std::min (1.0f, inputEnvelope * 3.4f) : 0.0f;
             attack = std::min (1.0f, attack * decay + 0.04f * std::max (0.0f, targetDblEnv - doublerEnvelope));
             doublerEnvelope += (targetDblEnv - doublerEnvelope) * (targetDblEnv > doublerEnvelope ? 0.015f : 0.004f);
 
             const float noise = nextWhiteNoise (rngState);
-            float synthL = generateVoiceSample (timbre, oscPhaseL, subPhase, upperPhase, noise, doublerEnvelope, instP1, instP2, instP3,
-                                               brightness, attack, baseFreq * spreadDetune / sr);
-            float synthR = generateVoiceSample (timbre, oscPhaseR, subPhase, upperPhase, noise, doublerEnvelope, instP1, instP2, instP3,
-                                               brightness, attack, baseFreq * spreadDetune / sr);
+            float synthL = 0, synthR = 0;
+            if (bank < 0)
+            {
+                synthL = generateVoiceSample (timbre, oscPhaseL, subPhase, upperPhase, noise, doublerEnvelope, instP1, instP2, instP3,
+                                                   brightness, attack, baseFreq * spreadDetune / sr);
+                synthR = generateVoiceSample (timbre, oscPhaseR, subPhase, upperPhase, noise, doublerEnvelope, instP1, instP2, instP3,
+                                                   brightness, attack, baseFreq * spreadDetune / sr);
+            }
+            else
+            {
+                if (targetDblEnv > .003f)
+                {
+                    const float pitch = 69 + 12 * std::log2 (baseFreq / 440.0f);
+                    const int key = std::clamp (int (std::round (pitch)), 0, 127);
+                    if (!sampler.playing() || retrigger || bank != lastBank || step != lastStep
+                        || (key != lastKey && std::abs (pitch - float (lastKey)) > .65f))
+                    {
+                        const int velocity = useMidi ? midiVelocity : std::max (1, int (127 * targetDblEnv));
+                        sampler.start (bank, key, velocity, step, humanizeOn ? humanizeAmt : 0.f);
+                        lastKey = key;
+                        lastBank = bank;
+                        lastStep = step;
+                    }
+                    lastSampleHz = baseFreq;
+                }
+                else if (doublerEnvelope < .001f) sampler.stop();
+                sampler.render (lastSampleHz, noveltyFxOn ? 12 * noveltyAmt * attack : 0.f, synthL, synthR);
+            }
 
             // Octaver sub/upper harmonic blend
             if (octOn && octAmt > 0.01f)
@@ -925,6 +978,8 @@ void DupliPhonyAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         if (chR != nullptr)
             chR[i] = outR;
     }
+
+    midiMessages.clear();
 
     // Publish telemetry snapshot for the WebView UI (try-lock so audio thread never blocks)
     if (telemetryLock.tryEnter())

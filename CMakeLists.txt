@@ -80,7 +80,7 @@ juce_add_plugin(DupliPhony
     COMPANY_WEBSITE "https://github.com/Yisus1chrust/DupliPhony"
     BUNDLE_ID "com.modularsoundtechnologies.dupliphony"
     IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
@@ -93,8 +93,14 @@ juce_add_plugin(DupliPhony
     NEEDS_WEBVIEW2 TRUE
 )
 
+juce_add_binary_data(DupliCaptureCatalog HEADER_NAME CaptureCatalog.h
+    NAMESPACE CaptureCatalog SOURCES src/data/voices50_sample_manifest.json)
+set_target_properties(DupliCaptureCatalog PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
+
 target_sources(DupliPhony
     PRIVATE
+        native/SamplerEngine.cpp
+        native/SamplerEngine.h
         Source/PluginProcessor.h
         Source/PluginProcessor.cpp
         Source/PluginEditor.h
@@ -113,6 +119,7 @@ target_compile_definitions(DupliPhony
 target_link_libraries(DupliPhony
     PRIVATE
         DupliPhonyWebUI
+        DupliCaptureCatalog
         juce::juce_audio_utils
         juce::juce_dsp
         juce::juce_gui_extra
@@ -121,3 +128,15 @@ target_link_libraries(DupliPhony
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags
 )
+
+option(DUPLIPHONY_TESTS "Build the offline sampler test harness" OFF)
+if(DUPLIPHONY_TESTS)
+    enable_testing()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(SamplerTests tests/SamplerTests.cpp)
+    target_include_directories(SamplerTests PRIVATE "$<TARGET_PROPERTY:DupliPhony,INCLUDE_DIRECTORIES>")
+    target_compile_definitions(SamplerTests PRIVATE JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1)
+    target_link_libraries(SamplerTests PRIVATE DupliPhony)
+    add_test(NAME sampler.pipeline COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_samples.py $<TARGET_FILE:SamplerTests>)
+endif()

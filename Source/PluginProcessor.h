@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 
+#include "../native/SamplerEngine.h"
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -191,6 +192,10 @@ private:
     float duckEnvelope = 0.0f;
 
     // Synthesis phases & SVF formant filter (L/R)
+    SamplerEngine sampler;
+    std::atomic<int> sampleVoice { -1 };
+    int midiKey = -1, midiVelocity = 0, lastKey = -1, lastBank = -1, lastStep = -1;
+    float midiHz = 0, lastSampleHz = 440;
     float oscPhaseL = 0.0f;
     float oscPhaseR = 0.0f;
     float subPhase = 0.0f;
