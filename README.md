@@ -17,25 +17,31 @@ python tools/extract_samples.py ~/captures ~/DupliBank --channels 2
 
 Use a fresh destination. Dry-run prints metadata without writes. The bank holds `sample_map.json` and relative 48 kHz PCM WAVs; loop ends are exclusive. Set `DUPLIPHONY_SAMPLE_MAP` to the absolute index path before launching the host, or put the bank in `DupliPhony/Samples` under the JUCE user application-data folder. Reinstantiate after changes. Missing voices use the original generator. MIDI drives the melody when routed to the effect; otherwise the tracker drives it. The existing Poly switch adds scaled harmonics, not independent MIDI chords.
 
-### Reference voice: Piano & Electric Piano
+### Synthesized reference bank
 
-`piano_electric_piano` is an original synthesized reference set, **not a recording of a real instrument**. The seeded renderer creates ten 48 kHz mono C4 strikes: a shared anchor and soft, sustain and accent layers for ACTION & TINE → MODEL (Grand, Tine, Clav). Accents are one-shots. No media is fetched or bundled.
-
-From the checkout, with the tools above installed, choose two new directories outside it:
+These are original deterministic **synthesized captures, not recordings of real instruments**. No media is fetched or committed. The manifest supplies 40 Serious and 10 Funny voices, each with an anchor and three articulations × three velocity layers. Seeded modal strikes, harmonics, envelopes, noise and novelty gestures are rendered locally at 48 kHz, mono PCM24. Use the scientific Python and FFmpeg tools above.
 
 ```sh
-python3 tools/populate_reference_voice.py ~/dupliphony_captures ~/dupliphony_bank
-export DUPLIPHONY_SAMPLE_MAP="$HOME/dupliphony_bank/sample_map.json"
+python3 tools/populate_reference_voice.py --all
 ```
 
-The command runs the actual extractor. Margin is dB below −1 dBFS. Wrap delta is the absolute last-to-first sample step; seam RMS compares 64 frames around both crossings in linear full-scale units. To repeat, choose fresh paths. Rights-cleared recordings are a drop-in replacement: substitute isolated takes in the corresponding slot folders, run `python3 tools/extract_samples.py ~/dupliphony_captures ~/replacement_bank` and point the host at the new index. Do not run the generator over your recordings.
+Defaults: `~/dupliphony_captures/<voice>/<slot>/<note>.wav` and `~/dupliphony_bank/<voice>/sample_map.json` with sibling WAVs. Both roots must be fresh and outside the checkout. For another run append two unused paths, e.g. `--all ~/takes2 ~/banks2`. The renderer invokes the extractor with `--split --channels 1 --settled` (ignore the first 500 ms for pitch analysis of long gestures except the original piano). It validates pitch, peaks, loop crossings and 64-frame seam RMS. Select a bank before launching the host:
 
-With the production UI bundle already prepared, run the native tests on Linux:
+```sh
+export DUPLIPHONY_SAMPLE_MAP="$HOME/dupliphony_bank/piano_electric_piano/sample_map.json"
+```
+
+For the original flat single-voice layout use `python3 tools/populate_reference_voice.py ~/solo_takes ~/solo_bank` (defaults to Piano & Electric Piano, ACTION & TINE → MODEL: Grand/Tine/Clav). Add `--voice dog_bark` or another manifest ID to switch instruments. The index is `~/solo_bank/sample_map.json`.
+
+Rights-cleared recordings are a drop-in replacement: substitute isolated takes in the corresponding slot folders and run `python3 tools/extract_samples.py ~/dupliphony_captures ~/replacement_bank --split --channels 1`. Omit `--split` for a single combined index and sibling WAVs. Never run the generator over recordings.
+
+With the production UI bundle prepared, test on Linux:
 
 ```sh
 cmake -S . -B build -DDUPLIPHONY_TESTS=ON
 cmake --build build --target SamplerTests
 ctest --test-dir build -V -R sampler.piano
+python3 tests/test_reference_voice.py build/SamplerTests --bank ~/dupliphony_bank
 ```
 
-This uses temporary directories, checks G3 and G4 against C4, and measures processor peaks and DC rejection. Linux GitHub Actions invokes this CTest through the VST3 build; missing scientific Python packages or FFmpeg cause an explicit skip rather than a download. A successful build alone is not a test result.
+The last command checks the real 500-zone bank, loading each map and temporarily hard-linking its WAVs beside a combined test index for processor checks. Use a writable bank parent on the same filesystem. Local `sampler.piano` also regenerates a production piano. Linux Actions instead runs `sampler.piano` with `--stdlib`: Python `wave` creates independent PCM playback probes for all 50 voices and invokes the same native bank and piano checks. This tests JUCE playback without scientific packages, FFmpeg, a skip or a download; it does not test production extraction on the runner.
