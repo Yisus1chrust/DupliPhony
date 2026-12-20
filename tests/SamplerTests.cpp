@@ -25,7 +25,7 @@ int main()
     check(engine.select(guitar,69,70,0,0) != engine.select(guitar,69,70,0,1), "round robin");
     std::cout << "PASS zones, velocity boundaries, articulation, nearest root and round robin\n";
     float l = 0, r = 0;
-    for (int note = 63; note <= 75; ++note)
+    for (int note = 45; note <= 93; ++note)
     {
         check(engine.start(anchor,note,100,1,0), "single anchor");
         const auto hz = float(juce::MidiMessage::getMidiNoteInHertz(note));
@@ -45,7 +45,7 @@ int main()
         std::cout << note << ':' << fraction << ' ' << std::flush;
         check(sum > 10 && fraction > .55, "target fundamental after looping");
     }
-    std::cout << "\nPASS chromatic octave from one anchor, attack and loop\n";
+    std::cout << "\nPASS four chromatic octaves from one anchor, attack and loop\n";
     engine.prepare(48000);
     engine.start(anchor,69,80,1,1);
     engine.render(440,0,l,r);

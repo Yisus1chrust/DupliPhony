@@ -135,11 +135,14 @@ void SamplerEngine::render(float hz, float bend, float& left, float& right) noex
     const double target = std::clamp(double(hz)*tuning*(z.novelty ? std::exp2(std::clamp(bend,-12.f,12.f)/12.) : 1.),8.,12544.);
     const double spacing = 48000./target;
     // Pitch-synchronous overlap-add: align two neighbouring synthesis epochs to
-    // source periods. Within each grain the read rate remains native, preserving
-    // the spectral envelope. Crossfade from the untouched first 8 ms of attack.
+    // source periods. Use native-rate grains for close notes. Below a
+    // perfect fourth, limit grain span to avoid replaying complete extra
+    // cycles (octave locking). Above an octave, retain at least half a cycle
+    // to keep the fundamental audible. Leave the first 8 ms untouched.
     const double offset = phase*spacing;
-    const double a = std::round((cursor-offset)/period)*period+offset;
-    const double b = std::round((cursor-offset+spacing)/period)*period+offset-spacing;
+    const double span = std::clamp(spacing,.5*period,1.33*period);
+    const double a = std::round((cursor-offset)/period)*period+phase*span;
+    const double b = std::round((cursor-offset+spacing)/period)*period+(phase-1.)*span;
     const float weight = float(.5-.5*std::cos(juce::MathConstants<double>::pi*phase));
     const float blend = float(std::clamp((age-384.)/480.,0.,1.));
     auto sample = [&](int ch) {
