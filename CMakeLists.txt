@@ -143,12 +143,11 @@ if(DUPLIPHONY_TESTS OR PIANO_CI)
     add_test(NAME sampler.pipeline COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_samples.py $<TARGET_FILE:SamplerTests>)
     if(PIANO_CI)
-        set(PIANO_DEP_CHECK --available-only)
+        set(PIANO_DEP_CHECK --stdlib)
     endif()
     add_test(NAME sampler.piano COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_reference_voice.py $<TARGET_FILE:SamplerTests> ${PIANO_DEP_CHECK})
     if(PIANO_CI)
-        set_tests_properties(sampler.piano PROPERTIES SKIP_RETURN_CODE 77)
         add_custom_target(PianoIntegration
             COMMAND ${CMAKE_CTEST_COMMAND} -V -R sampler.piano
             DEPENDS SamplerTests VERBATIM)

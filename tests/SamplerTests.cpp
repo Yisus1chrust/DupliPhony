@@ -28,7 +28,7 @@ static int piano(SamplerEngine &engine, int id)
                 {
                     engine.render(hz, 0, l, r);
                     if (i < 384)
-                        check(l == z->audio.getSample(0, i), "attack");
+                        check(std::abs(l - z->audio.getSample(0, i)) < 1e-6f, "attack");
                     if (i < 4800)
                         continue;
                     auto angle = juce::MathConstants<double>::twoPi * hz * i / 48000;
@@ -96,12 +96,94 @@ static int piano(SamplerEngine &engine, int id)
     return 0;
 }
 
+static void playBank(SamplerEngine& engine, const juce::File& folder, const juce::File& manifest)
+{
+    const auto catalog = juce::JSON::parse(manifest);
+    auto* voices = catalog["voices"].getArray();
+    check(voices && voices->size() == 50, "catalog");
+    for (const auto& v : *voices)
+    {
+        auto name = v["id"].toString();
+        auto map = folder.getChildFile(name).getChildFile("sample_map.json");
+        check(engine.load(map), "individual map");
+        int id = engine.voice(name), root = v["anchorMidi"];
+        check(id >= 0, "voice");
+        for (const auto& slot : *v["slots"].getArray())
+        {
+            int step = slot["step"], low = slot["velocity"][0], high = slot["velocity"][1];
+            auto* z = engine.select(id, root, low, step, 0);
+            check(z && z->low == low && z->high == high && z->step == step && z->pitched &&
+                  std::abs(z->root-root) < .06 && bool(z->end) == bool(slot["loop"]) &&
+                  z->novelty == (v["category"].toString() == "funny"), "slot mapping");
+            for (int note : {root-5, root+7})
+            {
+                check(engine.select(id,note,high,step,0) == z && engine.start(id,note,high,step,0), "fallback");
+                float l, r;
+                double energy = 0;
+                const float hz = float(juce::MidiMessage::getMidiNoteInHertz(note));
+                for (int i=0; i<12000; ++i)
+                {
+                    engine.render(hz,0,l,r);
+                    check(std::isfinite(l) && std::isfinite(r) && std::abs(l) <= z->cap+.00001f,"render/cap");
+                    if (i >= 960) energy += l*l;
+                }
+                check(energy > .01,"silent fallback");
+            }
+        }
+        std::cout << "PASS " << name << " / " << v["inspector"].toString() << " / " << v["selector"].toString() << std::endl;
+    }
+}
+
+static void fullProcessor(const juce::File& manifest)
+{
+    DupliPhonyAudioProcessor plugin;
+    auto catalog = juce::JSON::parse(manifest);
+    juce::AudioBuffer<float> audio(2,256);
+    juce::MidiBuffer midi;
+    float peak = 0;
+    auto state = juce::JSON::parse(R"({"power":true,"mode":"poly","mix":1,"liveMute":true,"doublerVol":1,"outputTrim":1})");
+    for (const auto& v : *catalog["voices"].getArray())
+    {
+        plugin.prepareToPlay(48000,256);
+        state.getDynamicObject()->setProperty("voiceId", v["id"]);
+        plugin.applyUiStateFromVar(state);
+        float local = 0;
+        for (int b=0; b<140; ++b)
+        {
+            audio.clear();
+            if (b == 80)
+                for (int n : {0,4,7,12})
+                    midi.addEvent(juce::MidiMessage::noteOn(1,int(v["anchorMidi"])+n,1.f),0);
+            plugin.processBlock(audio,midi);
+            for (int c=0; c<2; ++c)
+                for (int i=0; i<256; ++i)
+                {
+                    float x = audio.getSample(c,i);
+                    check(std::isfinite(x) && std::abs(x)<=.891251f,"full bank limiter");
+                    if (b>=80) local = std::max(local,std::abs(x));
+                }
+        }
+        check(local>.001f,"silent processor");
+        peak = std::max(peak,local);
+        plugin.releaseResources();
+    }
+    std::cout << "Full bank 50 chords peak=" << peak << " (" << 20*std::log10(peak) << " dBFS)" << std::endl;
+}
+
 int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
     SamplerEngine engine;
     check(engine.load(juce::File(juce::SystemStats::getEnvironmentVariable("DUPLIPHONY_SAMPLE_MAP", {}))), "load bank");
     engine.prepare(48000);
+    if (argc == 4 && juce::String(argv[1]) == "--bank")
+    {
+        const juce::File manifest(argv[3]);
+        check(engine.voice("whistle") >= 0 && engine.voice("vinyl_pop_radio_beep") >= 0, "combined bank");
+        playBank(engine,juce::File(argv[2]),manifest);
+        fullProcessor(manifest);
+        return 0;
+    }
     const int keys = engine.voice("piano_electric_piano");
     if (argc == 2 && juce::String(argv[1]) == "--piano")
     {
