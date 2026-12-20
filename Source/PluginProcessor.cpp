@@ -128,6 +128,9 @@ void DupliPhonyAudioProcessor::prepareToPlay (double sampleRate, int samplesPerB
     juce::ignoreUnused (samplesPerBlock);
     currentSampleRate = std::max (8000.0, sampleRate);
 
+    colour.reset (currentSampleRate, 0.015);
+    driveMix.reset (currentSampleRate, 0.012);
+    echoL = echoR = attack = 0.0f;
     const auto maxDelaySamples = static_cast<size_t> (currentSampleRate * 1.2) + 64u;
     delayBufL.assign (maxDelaySamples, 0.0f);
     delayBufR.assign (maxDelaySamples, 0.0f);
@@ -211,7 +214,7 @@ void DupliPhonyAudioProcessor::updateVoiceClassification (const juce::String& vo
         novelty = true;
         hue = 290.0f;
     }
-    else if (id.contains ("clown") || id.contains ("horn") || id.contains ("fart") || id.contains ("airhorn"))
+    else if (id.contains ("clown") || id.contains ("bike_horn") || id.contains ("fart") || id.contains ("airhorn"))
     {
         timbre = VoiceTimbre::NoveltyHorn;
         novelty = true;
@@ -258,6 +261,20 @@ void DupliPhonyAudioProcessor::updateVoiceClassification (const juce::String& vo
         hue = 195.0f;
     }
 
+    if (id.contains ("clarinet") || id.contains ("harmonica") || id.contains ("oboe") || id.contains ("sax"))
+        timbre = VoiceTimbre::Reed;
+    else if (id.contains ("horn") && ! novelty)
+        timbre = VoiceTimbre::Brass;
+    else if (id.contains ("electric_guitar") || id.contains ("clavinet"))
+        timbre = VoiceTimbre::Electric;
+    else if (id.contains ("celesta") || id.contains ("vibraphone") || id.contains ("steel_drum") || id.contains ("bell"))
+        timbre = VoiceTimbre::Bell;
+
+    // Stable spectral variation within each family, computed off the audio thread.
+    const float variation = static_cast<float> (static_cast<uint32_t> (id.hashCode()) % 997u) / 996.0f;
+    const float centre = id.contains ("cello") || id.contains ("upright") || id.contains ("nylon") ? 0.25f
+                       : id.contains ("banjo") || id.contains ("piccolo") || id.contains ("trumpet") ? 0.75f : 0.5f;
+    dspParams.colour.store (centre + (variation - 0.5f) * 0.46f, std::memory_order_relaxed);
     dspParams.voiceTimbre.store (static_cast<int> (timbre), std::memory_order_relaxed);
     dspParams.isNoveltyVoice.store (novelty, std::memory_order_relaxed);
     dspParams.voiceHueDeg.store (hue, std::memory_order_relaxed);
@@ -436,15 +453,20 @@ void DupliPhonyAudioProcessor::runPitchTracker()
 }
 
 float DupliPhonyAudioProcessor::generateVoiceSample (VoiceTimbre timbre, float phase, float subPhase, float upperPhase,
-                                                     float noiseSample, float env, float p1, float p2, float p3) noexcept
+                                                     float noiseSample, float env, float p1, float p2, float p3,
+                                      float brightness, float transient, float cyclesPerSample) noexcept
 {
     const float s1 = std::sin (phase);
-    const float s2 = std::sin (phase * 2.0f);
-    const float s3 = std::sin (phase * 3.0f);
-    const float s4 = std::sin (phase * 4.0f);
-    const float saw = (phase / kTwoPi) * 2.0f - 1.0f;
-    const float tri = 1.0f - 4.0f * std::abs ((phase / kTwoPi) - 0.5f);
-    const float sq = (s1 >= 0.0f) ? 1.0f : -1.0f;
+    // Taper upper partials before Nyquist rather than sampling discontinuous ramps.
+    const auto partial = [=] (float n) {
+        return std::sin (phase * n) * std::clamp ((0.49f - n * cyclesPerSample) * 12.5f, 0.0f, 1.0f);
+    };
+    const float s2 = partial (2) * (0.45f + brightness);
+    const float s3 = partial (3) * (0.3f + brightness);
+    const float s4 = partial (4) * brightness;
+    const float saw = 0.67f * s1 + 0.32f * s2 + 0.21f * s3 + 0.15f * s4;
+    const float tri = s1 - s3 / 9.0f;
+    const float sq = 0.85f * s1 + 0.28f * s3;
     const float sub = std::sin (subPhase);
     const float up = std::sin (upperPhase);
 
@@ -461,7 +483,14 @@ float DupliPhonyAudioProcessor::generateVoiceSample (VoiceTimbre timbre, float p
             return fastTanh ((saw * 0.65f + s2 * 0.38f + s3 * 0.28f + s4 * 0.16f) * (1.2f + p2 * 1.4f)) * 0.72f;
 
         case VoiceTimbre::PluckedGuitar:
-            return fastTanh ((saw * 0.42f + tri * 0.45f + s2 * 0.22f + s3 * 0.14f) * (1.0f + p2 * 1.6f)) * 0.75f;
+            return 0.62f * tri + (0.10f + transient * 0.29f) * s2
+                 + transient * (s4 * p2 * 0.24f + noiseSample * 0.045f);
+        case VoiceTimbre::Electric:
+            return 0.68f * fastTanh ((tri + s3 * (0.14f + transient * 0.35f)) * (1.1f + p2));
+        case VoiceTimbre::Reed:
+            return 0.64f * s1 + 0.29f * s3 + 0.12f * s2 * env + noiseSample * 0.025f * transient;
+        case VoiceTimbre::Bell:
+            return 0.57f * s1 + 0.16f * s2 + transient * (0.4f * s4 + 0.13f * partial (7));
 
         case VoiceTimbre::Bass:
             return fastTanh ((s1 * 0.55f + sub * (0.35f + 0.25f * p2) + saw * (0.22f + 0.28f * p1)) * 1.25f) * 0.78f;
@@ -568,6 +597,10 @@ void DupliPhonyAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     const auto timbre = static_cast<VoiceTimbre> (dspParams.voiceTimbre.load (std::memory_order_relaxed));
 
     const float sr = static_cast<float> (currentSampleRate);
+    colour.setTargetValue (dspParams.colour.load (std::memory_order_relaxed));
+    driveMix.setTargetValue (satOn ? satAmt : 0.0f);
+    const float damping = 1.0f - std::exp (-kTwoPi * 3700.0f / sr);
+    const float decay = std::exp (-1.0f / (0.085f * sr));
     const float smoothCoeff = 1.0f - std::exp (-1.0f / (0.012f * sr));
     const float dcR = 1.0f - (kTwoPi * 25.0f / sr);
     const float tiltAlpha = std::clamp (kTwoPi * 950.0f / sr, 0.01f, 0.45f);
@@ -601,6 +634,8 @@ void DupliPhonyAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
     for (int i = 0; i < numSamples; ++i)
     {
+        const float brightness = colour.getNextValue();
+        const float drive = driveMix.getNextValue();
         smLiveVol += (targetLiveVol - smLiveVol) * smoothCoeff;
         smDoublerVol += (targetDoublerVol - smDoublerVol) * smoothCoeff;
         smMix += (targetMix - smMix) * smoothCoeff;
@@ -674,11 +709,11 @@ void DupliPhonyAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
                 liveR *= cGain;
             }
 
-            if (satOn && satAmt > 0.01f)
+            if (drive > 0.0f)
             {
-                const float drv = 1.0f + satAmt * 4.5f;
-                liveL = fastTanh (liveL * drv) / (0.65f + 0.35f * drv);
-                liveR = fastTanh (liveR * drv) / (0.65f + 0.35f * drv);
+                const float drv = 1.0f + drive * 4.5f;
+                liveL += drive * (fastTanh (liveL * drv) / std::sqrt (drv) - liveL);
+                liveR += drive * (fastTanh (liveR * drv) / std::sqrt (drv) - liveR);
             }
 
             if (delayOn && delayAmt > 0.01f && ! delayBufL.empty())
@@ -687,8 +722,10 @@ void DupliPhonyAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
                 const int readIdx = (delayWritePos - delaySamples + bufSz) % bufSz;
                 const float dL = delayBufL[static_cast<size_t> (readIdx)];
                 const float dR = delayBufR[static_cast<size_t> (readIdx)];
-                delayBufL[static_cast<size_t> (delayWritePos)] = liveL + dR * delayFb;
-                delayBufR[static_cast<size_t> (delayWritePos)] = liveR + dL * delayFb;
+                echoL += damping * (dL - echoL);
+                echoR += damping * (dR - echoR);
+                delayBufL[static_cast<size_t> (delayWritePos)] = liveL + echoR * delayFb;
+                delayBufR[static_cast<size_t> (delayWritePos)] = liveR + echoL * delayFb;
                 delayWritePos = (delayWritePos + 1) % bufSz;
                 liveL += dL * delayAmt * 0.55f;
                 liveR += dR * delayAmt * 0.55f;
@@ -754,11 +791,14 @@ void DupliPhonyAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
             const bool confLocked = (trackedConfidence >= pitchConfThresh);
             const float targetDblEnv = confLocked ? std::min (1.0f, inputEnvelope * 3.4f) : 0.0f;
+            attack = std::min (1.0f, attack * decay + 0.04f * std::max (0.0f, targetDblEnv - doublerEnvelope));
             doublerEnvelope += (targetDblEnv - doublerEnvelope) * (targetDblEnv > doublerEnvelope ? 0.015f : 0.004f);
 
             const float noise = nextWhiteNoise (rngState);
-            float synthL = generateVoiceSample (timbre, oscPhaseL, subPhase, upperPhase, noise, doublerEnvelope, instP1, instP2, instP3);
-            float synthR = generateVoiceSample (timbre, oscPhaseR, subPhase, upperPhase, noise, doublerEnvelope, instP1, instP2, instP3);
+            float synthL = generateVoiceSample (timbre, oscPhaseL, subPhase, upperPhase, noise, doublerEnvelope, instP1, instP2, instP3,
+                                               brightness, attack, baseFreq * spreadDetune / sr);
+            float synthR = generateVoiceSample (timbre, oscPhaseR, subPhase, upperPhase, noise, doublerEnvelope, instP1, instP2, instP3,
+                                               brightness, attack, baseFreq * spreadDetune / sr);
 
             // Octaver sub/upper harmonic blend
             if (octOn && octAmt > 0.01f)

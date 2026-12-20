@@ -76,7 +76,7 @@ private:
         Brass,
         PluckedGuitar,
         Bass,
-        KeysMallet,
+        KeysMallet, Reed, Electric, Bell,
         OrganSynth,
         VocalChoir,
         NoveltyMeow,
@@ -112,6 +112,7 @@ private:
         std::atomic<bool> doublerMute { false };
         std::atomic<bool> abTest { false };
         std::atomic<bool> deltaDiff { false };
+        std::atomic<float> colour { 0.5f };
         std::atomic<int> voiceTimbre { static_cast<int> (VoiceTimbre::Whistle) };
         std::atomic<bool> isNoveltyVoice { false };
         std::atomic<float> voiceHueDeg { 186.0f };
@@ -140,7 +141,8 @@ private:
     void updateVoiceClassification (const juce::String& voiceId);
     void runPitchTracker();
     static float generateVoiceSample (VoiceTimbre timbre, float phase, float subPhase, float upperPhase,
-                                      float noiseSample, float env, float p1, float p2, float p3) noexcept;
+                                      float noiseSample, float env, float p1, float p2, float p3,
+                                      float brightness, float transient, float cyclesPerSample) noexcept;
 
     juce::AudioProcessorValueTreeState apvts;
     DspParams dspParams;
@@ -200,6 +202,8 @@ private:
     uint32_t rngState = 0x12345678u;
 
     // Smoothed bus gains & brickwall limiter envelope
+    juce::SmoothedValue<float> colour, driveMix;
+    float echoL = 0, echoR = 0, attack = 0;
     float smLiveVol = 0.78f;
     float smDoublerVol = 0.78f;
     float smMix = 0.56f;
