@@ -1,0 +1,86 @@
+{
+  "family": "piano_electric_piano",
+  "source": "piano",
+  "zones": [
+    {
+      "file": "zone_0000.wav",
+      "rootNote": 21,
+      "loNote": 15,
+      "hiNote": 26,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0001.wav",
+      "rootNote": 31,
+      "loNote": 27,
+      "hiNote": 36,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0002.wav",
+      "rootNote": 40,
+      "loNote": 37,
+      "hiNote": 45,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0003.wav",
+      "rootNote": 50,
+      "loNote": 46,
+      "hiNote": 55,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0004.wav",
+      "rootNote": 60,
+      "loNote": 56,
+      "hiNote": 64,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0005.wav",
+      "rootNote": 69,
+      "loNote": 65,
+      "hiNote": 74,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0006.wav",
+      "rootNote": 79,
+      "loNote": 75,
+      "hiNote": 84,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0007.wav",
+      "rootNote": 89,
+      "loNote": 85,
+      "hiNote": 94,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0008.wav",
+      "rootNote": 98,
+      "loNote": 95,
+      "hiNote": 103,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0009.wav",
+      "rootNote": 108,
+      "loNote": 104,
+      "hiNote": 127,
+      "loVel": 0,
+      "hiVel": 127
+    }
+  ]
+}

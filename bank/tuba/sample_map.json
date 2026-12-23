@@ -1,0 +1,86 @@
+{
+  "family": "tuba",
+  "source": "tuba",
+  "zones": [
+    {
+      "file": "zone_0000.wav",
+      "rootNote": 24,
+      "loNote": 18,
+      "hiNote": 26,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0001.wav",
+      "rootNote": 28,
+      "loNote": 27,
+      "hiNote": 30,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0002.wav",
+      "rootNote": 32,
+      "loNote": 31,
+      "hiNote": 34,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0003.wav",
+      "rootNote": 36,
+      "loNote": 35,
+      "hiNote": 38,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0004.wav",
+      "rootNote": 40,
+      "loNote": 39,
+      "hiNote": 42,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0005.wav",
+      "rootNote": 44,
+      "loNote": 43,
+      "hiNote": 46,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0006.wav",
+      "rootNote": 48,
+      "loNote": 47,
+      "hiNote": 50,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0007.wav",
+      "rootNote": 52,
+      "loNote": 51,
+      "hiNote": 54,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0008.wav",
+      "rootNote": 56,
+      "loNote": 55,
+      "hiNote": 58,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0009.wav",
+      "rootNote": 60,
+      "loNote": 59,
+      "hiNote": 127,
+      "loVel": 0,
+      "hiVel": 127
+    }
+  ]
+}
