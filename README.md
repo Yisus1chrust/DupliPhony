@@ -19,13 +19,13 @@ Use a fresh destination. Dry-run prints metadata without writes. The bank holds 
 
 ### Synthesized reference bank
 
-These are original deterministic **synthesized captures, not recordings of real instruments**. No media is fetched or committed. The manifest supplies 40 Serious and 10 Funny voices, each with an anchor and three articulations × three velocity layers. Seeded modal strikes, harmonics, envelopes, noise and novelty gestures are rendered locally at 48 kHz, mono PCM24. Use the scientific Python and FFmpeg tools above.
+These are original deterministic **synthesized captures, not recordings of real instruments**. No media is fetched or committed. The manifest supplies 40 Serious and 10 Funny voices, each with an anchor and three articulations × three velocity layers. The renderer now maps families to physical models: Karplus-Strong plucks, waveguide piano, Hammond drawbars, modal bars/bells, bowed-string resonances, clarinet/flute/brass wind models, LF-formant choir, FM synth operators, and novelty/untuned drum-style gestures. Outputs are 48 kHz mono PCM24 for extractor compatibility.
 
 ```sh
-python3 tools/populate_reference_voice.py --all
+python3 tools/populate_reference_voice.py --all ~/dupliphony_captures_v2 ~/dupliphony_bank_v2
 ```
 
-Defaults: `~/dupliphony_captures/<voice>/<slot>/<note>.wav` and `~/dupliphony_bank/<voice>/sample_map.json` with sibling WAVs. Both roots must be fresh and outside the checkout. For another run append two unused paths, e.g. `--all ~/takes2 ~/banks2`. The renderer invokes the extractor with `--split --channels 1 --settled` (ignore the first 500 ms for pitch analysis of long gestures except the original piano). It validates pitch, peaks, loop crossings and 64-frame seam RMS. Select a bank before launching the host:
+Defaults remain `~/dupliphony_captures/<voice>/<slot>/<note>.wav` and `~/dupliphony_bank/<voice>/sample_map.json` with sibling WAVs. Both roots must be fresh and outside the checkout. For another run append two unused paths, e.g. `--all ~/takes2 ~/banks2`. The renderer invokes the extractor with `--split --channels 1 --settled` (ignore the first 500 ms for pitch analysis of long gestures except the original piano). It prints strict loop/pitch diagnostics and continues unless `--strict-measure` is supplied. Select a bank before launching the host:
 
 ```sh
 export DUPLIPHONY_SAMPLE_MAP="$HOME/dupliphony_bank/piano_electric_piano/sample_map.json"
