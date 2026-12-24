@@ -45,3 +45,21 @@ python3 tests/test_reference_voice.py build/SamplerTests --bank ~/dupliphony_ban
 ```
 
 The last command checks the real 500-zone bank, loading each map and temporarily hard-linking its WAVs beside a combined test index for processor checks. Use a writable bank parent on the same filesystem. Local `sampler.piano` also regenerates a production piano. Linux Actions instead runs `sampler.piano` with `--stdlib`: Python `wave` creates independent PCM playback probes for all 50 voices and invokes the same native bank and piano checks. This tests JUCE playback without scientific packages, FFmpeg, a skip or a download; it does not test production extraction on the runner.
+
+### Bundled recorded bank (`bank/`)
+
+`bank/<voice id>/sample_map.json` + `zone_0000..0009.wav` (50 voices x 10 zones). Schema per family:
+`{"family", "zones": [{"file", "rootNote", "loNote", "hiNote", "loVel", "hiVel"}]}`. WAVs may be any rate
+(currently 44.1 kHz PCM_16); `SamplerEngine::loadFamilyBank()` stores each zone's native rate and resamples to
+the host rate. A MIDI note plays the zone with `loNote <= note <= hiNote` (velocity layer by `loVel..hiVel`),
+pitched from `rootNote` to the tracked/MIDI target.
+
+The build copies `bank/` into every bundle (`DUPLIPHONY_BUNDLE_BANK`, default ON):
+`DupliPhony.vst3/Contents/Resources/bank`, `DupliPhony.component/Contents/Resources/bank`,
+`DupliPhony.app/Contents/Resources/bank`, and `bank/` next to the Windows/Linux Standalone executable.
+At runtime `SamplerEngine::loadInstalled()` searches, in order: `DUPLIPHONY_SAMPLE_MAP` (legacy index file or
+a bank directory), `<module dir>/../Resources/bank`, `<module dir>/bank`, then
+`<user app data>/DupliPhony/Samples` (legacy 48 kHz index), `<user app data>/DupliPhony/bank` and
+`<common app data>/DupliPhony/bank`. Verify with `SamplerTests --family bank [path/to/plugin/module]`.
+Recordings come from the University of Iowa Electronic Music Studios MIS (free to use without restriction);
+see `bank/SOURCES_REPORT.json`.

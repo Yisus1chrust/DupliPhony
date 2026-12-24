@@ -129,6 +129,28 @@ target_link_libraries(DupliPhony
         juce::juce_recommended_warning_flags
 )
 
+# Ship the recorded multisample bank inside every plugin bundle. SamplerEngine::loadInstalled()
+# resolves <bundle>/Contents/Resources/bank from the module path at runtime (VST3, AU, macOS app);
+# Windows/Linux Standalone executables read the sibling "bank" directory.
+option(DUPLIPHONY_BUNDLE_BANK "Copy bank/ into the built plugin bundles" ON)
+if(DUPLIPHONY_BUNDLE_BANK AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/bank")
+    foreach(fmt IN LISTS DUPLIPHONY_FORMATS)
+        if(NOT TARGET DupliPhony_${fmt})
+            continue()
+        endif()
+        get_target_property(artefact DupliPhony_${fmt} JUCE_PLUGIN_ARTEFACT_FILE)
+        if(fmt STREQUAL "Standalone" AND NOT APPLE)
+            set(bank_dest "$<TARGET_FILE_DIR:DupliPhony_${fmt}>/bank")
+        else()
+            set(bank_dest "${artefact}/Contents/Resources/bank")
+        endif()
+        add_custom_command(TARGET DupliPhony_${fmt} POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/bank" "${bank_dest}"
+            COMMAND "${CMAKE_COMMAND}" -E remove -f "${bank_dest}/SOURCES_REPORT.json"
+            VERBATIM)
+    endforeach()
+endif()
+
 option(DUPLIPHONY_TESTS "Build the offline sampler test harness" OFF)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND "$ENV{GITHUB_ACTIONS}" STREQUAL "true")
     set(PIANO_CI ON)

@@ -174,6 +174,52 @@ int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
     SamplerEngine engine;
+    // --family <bankDir> [moduleFile]: per-family recorded bank (bank/<voice>/sample_map.json).
+    if (argc >= 3 && juce::String(argv[1]) == "--family")
+    {
+        const juce::File bankDir(argv[2]);
+        if (argc >= 4)
+        {
+            check(engine.loadInstalled(juce::File(argv[3])), "bundle bank resolution");
+            std::cout << "Resolved bank from module: " << engine.source() << std::endl;
+        }
+        else
+            check(engine.loadFamilyBank(bankDir), "family bank load");
+        engine.prepare(48000);   // host rate differs from the 44.1 kHz recordings
+        int voices = 0, zonesChecked = 0;
+        for (const auto& dir : bankDir.findChildFiles(juce::File::findDirectories, false))
+        {
+            const auto map = juce::JSON::parse(dir.getChildFile("sample_map.json"));
+            const int id = engine.voice(dir.getFileName());
+            check(id >= 0, "family voice missing");
+            ++voices;
+            for (const auto& zv : *map["zones"].getArray())
+            {
+                const int lo = zv["loNote"], hi = zv["hiNote"], root = zv["rootNote"];
+                for (int note = lo; note <= hi; ++note)
+                {
+                    const auto* z = engine.select(id, note, 100, 0, 0);
+                    check(z && int(std::round(z->root)) == root && z->loNote == lo && z->hiNote == hi
+                          && note >= z->loNote && note <= z->hiNote, "zone for note");
+                }
+                check(engine.start(id, root, 100, 0, 0), "start zone");
+                double energy = 0;
+                const float hz = 440.f * std::exp2((root - 69) / 12.f);
+                for (int i = 0; i < 9600; ++i)
+                {
+                    float l, r;
+                    engine.render(hz, 0, l, r);
+                    check(std::isfinite(l) && std::isfinite(r) && std::abs(l) <= 1.0001f, "family render");
+                    energy += l * l + r * r;
+                }
+                check(energy > 1e-4, "silent family zone");
+                ++zonesChecked;
+            }
+        }
+        check(voices == 50 && zonesChecked == 500, "50 voices x 10 zones");
+        std::cout << "Family bank OK: " << voices << " voices, " << zonesChecked << " zones" << std::endl;
+        return 0;
+    }
     check(engine.load(juce::File(juce::SystemStats::getEnvironmentVariable("DUPLIPHONY_SAMPLE_MAP", {}))), "load bank");
     engine.prepare(48000);
     if (argc == 4 && juce::String(argv[1]) == "--bank")

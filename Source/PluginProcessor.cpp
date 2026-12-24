@@ -50,11 +50,9 @@ DupliPhonyAudioProcessor::DupliPhonyAudioProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "DUPLIPHONY_PARAMETERS", createParameterLayout())
 {
-    const auto path = juce::SystemStats::getEnvironmentVariable ("DUPLIPHONY_SAMPLE_MAP", {});
-    const auto index = juce::File::isAbsolutePath (path) ? juce::File (path)
-        : juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-              .getChildFile ("DupliPhony/Samples/sample_map.json");
-    if (sampler.load (index)) sampleVoice.store (sampler.voice ("whistle"));
+    // currentExecutableFile is the plugin module itself (.so/.dll/Mach-O inside the bundle).
+    if (sampler.loadInstalled (juce::File::getSpecialLocation (juce::File::currentExecutableFile)))
+        sampleVoice.store (sampler.voice ("whistle"));
     dspParams.liveInputGate.amount.store (0.18f);
     dspParams.liveTiltEq.amount.store (0.52f);
     dspParams.liveCompressor.amount.store (0.36f);
