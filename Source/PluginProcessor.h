@@ -161,6 +161,7 @@ private:
     // DC blockers (L/R)
     float dcPrevInL = 0.0f, dcPrevOutL = 0.0f;
     float dcPrevInR = 0.0f, dcPrevOutR = 0.0f;
+    DcBlocker outDcL, outDcR;
 
     // Live FX state
     float liveGateEnv = 0.0f;
@@ -193,6 +194,7 @@ private:
 
     // Synthesis phases & SVF formant filter (L/R)
     SamplerEngine sampler;
+    std::array<std::atomic<float>*, 10> samplerParams {};
     std::atomic<int> sampleVoice { -1 };
     int midiKey = -1, midiVelocity = 0, lastKey = -1, lastBank = -1, lastStep = -1;
     float midiHz = 0, lastSampleHz = 440;

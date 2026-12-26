@@ -50,6 +50,12 @@ DupliPhonyAudioProcessor::DupliPhonyAudioProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "DUPLIPHONY_PARAMETERS", createParameterLayout())
 {
+    {
+        const char* ids[] { "loop_enabled", "loop_xfade_ms", "pitch_env_attack_ms", "pitch_env_semitones", "artic_lpf_hz",
+                            "artic_hpf_hz", "artic_peak_hz", "artic_peak_db", "artic_peak_q", "stereo_width" };
+        for (size_t i = 0; i < samplerParams.size(); ++i)
+            samplerParams[i] = apvts.getRawParameterValue (ids[i]);
+    }
     // currentExecutableFile is the plugin module itself (.so/.dll/Mach-O inside the bundle).
     if (sampler.loadInstalled (juce::File::getSpecialLocation (juce::File::currentExecutableFile)))
         sampleVoice.store (sampler.voice ("whistle"));
@@ -104,6 +110,24 @@ juce::AudioProcessorValueTreeState::ParameterLayout DupliPhonyAudioProcessor::cr
     params.push_back (std::make_unique<juce::AudioParameterBool> (
         juce::ParameterID { "dupliphony.global.delta_diff", 1 }, "Delta Diff", false));
 
+    // Mellotron-grade sampler controls (host-automatable; no UI change).
+    auto addFloat = [&] (const char* id, const char* name, float lo, float hi, float def, float skewCentre = 0.0f)
+    {
+        juce::NormalisableRange<float> range (lo, hi);
+        if (skewCentre > 0.0f) range.setSkewForCentre (skewCentre);
+        params.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, 1 }, name, range, def));
+    };
+    params.push_back (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "loop_enabled", 1 }, "Tape Loop", false));
+    addFloat ("loop_xfade_ms", "Loop Crossfade (ms)", 1.0f, 50.0f, 20.0f);
+    addFloat ("pitch_env_attack_ms", "Pitch Env Attack (ms)", 0.0f, 200.0f, 0.0f);
+    addFloat ("pitch_env_semitones", "Pitch Env Depth (st)", -12.0f, 12.0f, 0.0f);
+    addFloat ("artic_lpf_hz", "Artic LPF (Hz)", 500.0f, 20000.0f, 20000.0f, 3000.0f);
+    addFloat ("artic_hpf_hz", "Artic HPF (Hz)", 20.0f, 2000.0f, 20.0f, 200.0f);
+    addFloat ("artic_peak_hz", "Artic Peak (Hz)", 100.0f, 10000.0f, 1000.0f, 1000.0f);
+    addFloat ("artic_peak_db", "Artic Peak Gain (dB)", -12.0f, 12.0f, 0.0f);
+    addFloat ("artic_peak_q", "Artic Peak Q", 0.5f, 8.0f, 1.0f, 1.5f);
+    addFloat ("stereo_width", "Stereo Width", 0.0f, 1.0f, 0.5f);
+
     return { params.begin(), params.end() };
 }
 
@@ -154,6 +178,8 @@ void DupliPhonyAudioProcessor::prepareToPlay (double sampleRate, int samplesPerB
     trackHopCounter = 0;
 
     dcPrevInL = dcPrevOutL = dcPrevInR = dcPrevOutR = 0.0f;
+    outDcL.prepare (currentSampleRate, 5.0);
+    outDcR.prepare (currentSampleRate, 5.0);
     liveGateEnv = 0.0f;
     liveGateGain = 1.0f;
     tiltStateL = tiltStateR = 0.0f;
@@ -640,6 +666,22 @@ void DupliPhonyAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     float dblSqSum = 0.0f, dblPeakBlock = 0.0f;
 
     const int step = dspParams.doublerInstrumentFx.enabled.load() ? int (std::round (2 * instP1)) : -1;
+    {
+        auto v = [this] (int i) { return samplerParams[(size_t) i] != nullptr ? samplerParams[(size_t) i]->load (std::memory_order_relaxed) : 0.0f; };
+        SamplerEngine::Settings s;
+        s.loopEnabled = v (0) > 0.5f;
+        s.loopXfadeMs = v (1);
+        s.pitchEnvAttackMs = v (2);
+        s.pitchEnvSemitones = v (3);
+        s.lpfHz = v (4);
+        s.hpfHz = v (5);
+        s.peakHz = v (6);
+        s.peakDb = v (7);
+        s.peakQ = v (8);
+        s.stereoWidth = v (9);
+        s.masterGain = 1.0f;
+        if (samplerParams[0] != nullptr) sampler.setSettings (s);
+    }
     if (!powerOn || bank != lastBank) sampler.stop();
     for (int i = 0; i < numSamples; ++i)
     {
@@ -957,8 +999,8 @@ void DupliPhonyAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             }
 
             // 6. Output Trim + Soft-Knee + Brickwall Peak Limiter (-1.0 dBFS ceiling)
-            outL *= smOutputTrim;
-            outR *= smOutputTrim;
+            outL = outDcL.process (outL * smOutputTrim);   // 5 Hz master DC block
+            outR = outDcR.process (outR * smOutputTrim);
 
             constexpr float ceiling = 0.89125f; // -1.0 dBFS
             const float peakNow = std::max (std::abs (outL), std::abs (outR));
