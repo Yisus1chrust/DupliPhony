@@ -116,6 +116,10 @@ def piano_waveguide(f, seconds, rng, force=1.0, stiffness=0.00045):
         l1[idx1], l2[idx2] = n1, n2
         p1, p2 = s1, s2
         out[i] = 0.57 * s1 + 0.43 * s2
+    # The hammer pulse is unipolar and the loop filter passes DC (gain ~0.996), so the
+    # strike parks a ~1 s decaying offset in both delay lines (mean ~0.3 of a 0.42 RMS
+    # attack). A string fixed at both ends carries no DC: remove it before the body.
+    out = sosfilt(butter(2, 20, btype='highpass', fs=RATE, output='sos'), out)
     out = body_resonance(out, [(180, 6, 0.28), (420, 10, 0.2), (1150, 12, 0.14)])
     return out
 
@@ -123,8 +127,12 @@ def piano_waveguide(f, seconds, rng, force=1.0, stiffness=0.00045):
 def fm_epiano(f, seconds, rng, index=2.2):
     n = int(seconds * RATE)
     t = np.arange(n) / RATE
-    ratio = 2.0 + rng.uniform(-0.04, 0.05)
-    mod = np.sin(2 * np.pi * f * ratio * t)
+    # Keep the modulator an exact harmonic (2:1). A detuned ratio (2 +/- 0.05) puts
+    # the FM sidebands at f*(1 +/- k*ratio), off the harmonic series, and the
+    # extractor then measures the Tine root up to ~18 cents sharp. Per-take
+    # variation goes into the modulator phase instead, which keeps the spectrum harmonic.
+    ratio = 2.0
+    mod = np.sin(2 * np.pi * f * ratio * t + 2 * np.pi * rng.uniform(-0.04, 0.05))
     car = np.sin(2 * np.pi * f * t + index * mod)
     tone = np.tanh(car * 1.3)
     return body_resonance(tone, [(560, 12, 0.22), (1800, 18, 0.11)])
@@ -310,7 +318,11 @@ def synth_keyboard(voice, slot, rng, freq):
         }[art]
         x = hammond_organ(freq, dur_for(slot), rng, draw)
     elif art == 'Tine':
-        x = fm_epiano(freq, dur_for(slot), rng, index=1.6 + 1.3 * slot_force(slot))
+        # With a 2:1 modulator the carrier and the reflected lower sideband cancel the
+        # fundamental near index 2.9 (old hard-strike value: 1.6 + 1.3 -> 1.6 % of
+        # energy at f0). A tine always rings at its fundamental, so velocity raises
+        # brightness within 1.46..2.0 and stays clear of that null.
+        x = fm_epiano(freq, dur_for(slot), rng, index=1.2 + 0.8 * slot_force(slot))
     else:
         x = piano_waveguide(freq, dur_for(slot), rng, force=0.7 + 0.5 * slot_force(slot), stiffness=0.00025 + 0.00025 * slot['step'])
     return x
