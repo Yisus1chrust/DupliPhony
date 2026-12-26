@@ -1,0 +1,13 @@
+{
+  "description": "Reference audio sources used during DupliPhony sample selection and tuning. These are YouTube links for reference only — no content is extracted or redistributed.",
+  "sources": [
+    {"category": "Electric guitar", "youtube_ids": ["JYl6we-lnKk", "tRM25PYnkbQ", "r0VbFhRjLdg", "FGicCQi_VTQ"]},
+    {"category": "Acoustic guitar", "youtube_ids": ["WjQKkKgBZQg", "UXC8B3Gv06g", "cT-EP7EknEY", "saRR7DhV0tY"]},
+    {"category": "Strings", "youtube_ids": ["AXpfRigKYFE", "Z0LWK3hKj8M", "UqGl9pkQWIg", "MZaaf2R34fQ"]},
+    {"category": "Woodwinds and keys", "youtube_ids": ["2Fjm8_RWZIk", "WFyRZUdOftU", "n3FP4llLwN0"]},
+    {"category": "Brass", "youtube_ids": ["7GZ39O9MyF8", "ZbZ0JYhLr6Y", "wvxEJIbCrAk", "qK6tYfRwW04"]},
+    {"category": "Organs", "youtube_ids": ["G5fI3X9BdrQ", "3f2WRHjMdi4"]},
+    {"category": "Synths", "youtube_ids": ["1dT7o1ult_U", "0Fy904xiAX8", "w4YgFxQXm1g"]},
+    {"category": "Funny and novelty", "youtube_ids": ["rM34jkZcpvU", "PmJvDDZVANs"]}
+  ]
+}
