@@ -153,6 +153,10 @@ jobs:
           test -x "$root/Standalone/DupliPhony"
           test -s "$root/VST3/DupliPhony.vst3/Contents/x86_64-linux/DupliPhony.so"
           tar -czf DupliPhony-Linux.tar.gz -C "$root" VST3/DupliPhony.vst3 Standalone/DupliPhony
+      - name: Run headless sampler tests
+        run: |
+          cmake --build build --parallel 2 --target SamplerFeatureTests SamplerTests
+          ctest --test-dir build -V -R "sampler\.(features|piano)"
       - uses: actions/upload-artifact@v6
         with:
           name: DupliPhony-Linux-VST3-Standalone
