@@ -7,6 +7,9 @@ DupliPhonyAudioProcessorEditor::DupliPhonyAudioProcessorEditor (DupliPhonyAudioP
     : AudioProcessorEditor (&processor),
       processorRef (processor)
 {
+    // First-frame render (AU / GarageBand): paint the existing dark background
+    // ourselves before the webview has loaded, instead of waiting for a host resize.
+    setOpaque (true);
     loadEmbeddedWebAssets();
 
     auto options = juce::WebBrowserComponent::Options {}
@@ -30,12 +33,14 @@ DupliPhonyAudioProcessorEditor::DupliPhonyAudioProcessorEditor (DupliPhonyAudioP
         .withBackend (juce::WebBrowserComponent::Options::Backend::webview2)
         .withWinWebView2Options (
             juce::WebBrowserComponent::Options::WinWebView2 {}
+                .withBackgroundColour (juce::Colour (0xff11100e))
                 .withUserDataFolder (
                     juce::File::getSpecialLocation (juce::File::SpecialLocationType::tempDirectory)
                         .getChildFile ("ModularSoundTechnologies_DupliPhony_WebView2")));
    #endif
 
     webView = std::make_unique<juce::WebBrowserComponent> (options);
+    webView->setOpaque (true);
     addAndMakeVisible (*webView);
     webView->goToURL (juce::WebBrowserComponent::getResourceProviderRoot());
 
@@ -44,6 +49,9 @@ DupliPhonyAudioProcessorEditor::DupliPhonyAudioProcessorEditor (DupliPhonyAudioP
     if (auto* constrainer = getConstrainer())
         constrainer->setFixedAspectRatio (1280.0 / 662.0);
     setSize (1280, 662);
+    setVisible (true);
+    resized();
+    repaint();
 
     startTimerHz (30);
 }
@@ -60,8 +68,13 @@ void DupliPhonyAudioProcessorEditor::paint (juce::Graphics& g)
 
 void DupliPhonyAudioProcessorEditor::resized()
 {
+    setVisible (true);
     if (webView != nullptr)
+    {
         webView->setBounds (getLocalBounds());
+        webView->setVisible (true);
+    }
+    repaint();
 }
 
 void DupliPhonyAudioProcessorEditor::loadEmbeddedWebAssets()
