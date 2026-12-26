@@ -1,0 +1,86 @@
+{
+  "family": "saxophone",
+  "source": "alto_sax",
+  "zones": [
+    {
+      "file": "zone_0000.wav",
+      "rootNote": 49,
+      "loNote": 43,
+      "hiNote": 50,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0001.wav",
+      "rootNote": 52,
+      "loNote": 51,
+      "hiNote": 54,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0002.wav",
+      "rootNote": 56,
+      "loNote": 55,
+      "hiNote": 58,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0003.wav",
+      "rootNote": 59,
+      "loNote": 59,
+      "hiNote": 61,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0004.wav",
+      "rootNote": 63,
+      "loNote": 62,
+      "hiNote": 64,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0005.wav",
+      "rootNote": 66,
+      "loNote": 65,
+      "hiNote": 68,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0006.wav",
+      "rootNote": 70,
+      "loNote": 69,
+      "hiNote": 72,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0007.wav",
+      "rootNote": 73,
+      "loNote": 73,
+      "hiNote": 75,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0008.wav",
+      "rootNote": 77,
+      "loNote": 76,
+      "hiNote": 78,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0009.wav",
+      "rootNote": 80,
+      "loNote": 79,
+      "hiNote": 127,
+      "loVel": 0,
+      "hiVel": 127
+    }
+  ]
+}

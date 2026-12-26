@@ -80,7 +80,7 @@ juce_add_plugin(DupliPhony
     COMPANY_WEBSITE "https://github.com/Yisus1chrust/DupliPhony"
     BUNDLE_ID "com.modularsoundtechnologies.dupliphony"
     IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
@@ -93,8 +93,14 @@ juce_add_plugin(DupliPhony
     NEEDS_WEBVIEW2 TRUE
 )
 
+juce_add_binary_data(DupliCaptureCatalog HEADER_NAME CaptureCatalog.h
+    NAMESPACE CaptureCatalog SOURCES src/data/voices50_sample_manifest.json)
+set_target_properties(DupliCaptureCatalog PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
+
 target_sources(DupliPhony
     PRIVATE
+        native/SamplerEngine.cpp
+        native/SamplerEngine.h
         Source/PluginProcessor.h
         Source/PluginProcessor.cpp
         Source/PluginEditor.h
@@ -113,6 +119,7 @@ target_compile_definitions(DupliPhony
 target_link_libraries(DupliPhony
     PRIVATE
         DupliPhonyWebUI
+        DupliCaptureCatalog
         juce::juce_audio_utils
         juce::juce_dsp
         juce::juce_gui_extra
@@ -121,3 +128,56 @@ target_link_libraries(DupliPhony
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags
 )
+
+# Ship the recorded multisample bank inside every plugin bundle. SamplerEngine::loadInstalled()
+# resolves <bundle>/Contents/Resources/bank from the module path at runtime (VST3, AU, macOS app);
+# Windows/Linux Standalone executables read the sibling "bank" directory.
+option(DUPLIPHONY_BUNDLE_BANK "Copy bank/ into the built plugin bundles" ON)
+if(DUPLIPHONY_BUNDLE_BANK AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/bank")
+    foreach(fmt IN LISTS DUPLIPHONY_FORMATS)
+        if(NOT TARGET DupliPhony_${fmt})
+            continue()
+        endif()
+        get_target_property(artefact DupliPhony_${fmt} JUCE_PLUGIN_ARTEFACT_FILE)
+        if(fmt STREQUAL "Standalone" AND NOT APPLE)
+            set(bank_dest "$<TARGET_FILE_DIR:DupliPhony_${fmt}>/bank")
+        else()
+            set(bank_dest "${artefact}/Contents/Resources/bank")
+        endif()
+        add_custom_command(TARGET DupliPhony_${fmt} POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/bank" "${bank_dest}"
+            COMMAND "${CMAKE_COMMAND}" -E remove -f "${bank_dest}/SOURCES_REPORT.json"
+            VERBATIM)
+    endforeach()
+endif()
+
+option(DUPLIPHONY_TESTS "Build the offline sampler test harness" OFF)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND "$ENV{GITHUB_ACTIONS}" STREQUAL "true")
+    set(PIANO_CI ON)
+endif()
+if(DUPLIPHONY_TESTS OR PIANO_CI)
+    enable_testing()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(SamplerTests tests/SamplerTests.cpp)
+    target_include_directories(SamplerTests PRIVATE "$<TARGET_PROPERTY:DupliPhony,INCLUDE_DIRECTORIES>")
+    target_compile_definitions(SamplerTests PRIVATE JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1)
+    target_link_libraries(SamplerTests PRIVATE DupliPhony)
+    add_executable(SamplerFeatureTests tests/SamplerFeatureTests.cpp)
+    target_include_directories(SamplerFeatureTests PRIVATE "$<TARGET_PROPERTY:DupliPhony,INCLUDE_DIRECTORIES>")
+    target_compile_definitions(SamplerFeatureTests PRIVATE JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1)
+    target_link_libraries(SamplerFeatureTests PRIVATE DupliPhony)
+    add_test(NAME sampler.features COMMAND SamplerFeatureTests)
+    add_test(NAME sampler.pipeline COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_samples.py $<TARGET_FILE:SamplerTests>)
+    if(PIANO_CI)
+        set(PIANO_DEP_CHECK --stdlib)
+    endif()
+    add_test(NAME sampler.piano COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_reference_voice.py $<TARGET_FILE:SamplerTests> ${PIANO_DEP_CHECK})
+    if(PIANO_CI)
+        add_custom_target(PianoIntegration
+            COMMAND ${CMAKE_CTEST_COMMAND} -V -R sampler.piano
+            DEPENDS SamplerTests VERBATIM)
+        add_dependencies(DupliPhony_VST3 PianoIntegration)
+    endif()
+endif()

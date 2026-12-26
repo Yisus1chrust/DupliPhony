@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 
+#include "../native/SamplerEngine.h"
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -76,7 +77,7 @@ private:
         Brass,
         PluckedGuitar,
         Bass,
-        KeysMallet,
+        KeysMallet, Reed, Electric, Bell,
         OrganSynth,
         VocalChoir,
         NoveltyMeow,
@@ -112,6 +113,7 @@ private:
         std::atomic<bool> doublerMute { false };
         std::atomic<bool> abTest { false };
         std::atomic<bool> deltaDiff { false };
+        std::atomic<float> colour { 0.5f };
         std::atomic<int> voiceTimbre { static_cast<int> (VoiceTimbre::Whistle) };
         std::atomic<bool> isNoveltyVoice { false };
         std::atomic<float> voiceHueDeg { 186.0f };
@@ -140,7 +142,8 @@ private:
     void updateVoiceClassification (const juce::String& voiceId);
     void runPitchTracker();
     static float generateVoiceSample (VoiceTimbre timbre, float phase, float subPhase, float upperPhase,
-                                      float noiseSample, float env, float p1, float p2, float p3) noexcept;
+                                      float noiseSample, float env, float p1, float p2, float p3,
+                                      float brightness, float transient, float cyclesPerSample) noexcept;
 
     juce::AudioProcessorValueTreeState apvts;
     DspParams dspParams;
@@ -158,6 +161,7 @@ private:
     // DC blockers (L/R)
     float dcPrevInL = 0.0f, dcPrevOutL = 0.0f;
     float dcPrevInR = 0.0f, dcPrevOutR = 0.0f;
+    DcBlocker outDcL, outDcR;
 
     // Live FX state
     float liveGateEnv = 0.0f;
@@ -189,6 +193,11 @@ private:
     float duckEnvelope = 0.0f;
 
     // Synthesis phases & SVF formant filter (L/R)
+    SamplerEngine sampler;
+    std::array<std::atomic<float>*, 10> samplerParams {};
+    std::atomic<int> sampleVoice { -1 };
+    int midiKey = -1, midiVelocity = 0, lastKey = -1, lastBank = -1, lastStep = -1;
+    float midiHz = 0, lastSampleHz = 440;
     float oscPhaseL = 0.0f;
     float oscPhaseR = 0.0f;
     float subPhase = 0.0f;
@@ -200,6 +209,8 @@ private:
     uint32_t rngState = 0x12345678u;
 
     // Smoothed bus gains & brickwall limiter envelope
+    juce::SmoothedValue<float> colour, driveMix;
+    float echoL = 0, echoR = 0, attack = 0;
     float smLiveVol = 0.78f;
     float smDoublerVol = 0.78f;
     float smMix = 0.56f;

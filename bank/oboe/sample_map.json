@@ -1,0 +1,86 @@
+{
+  "family": "oboe",
+  "source": "oboe",
+  "zones": [
+    {
+      "file": "zone_0000.wav",
+      "rootNote": 58,
+      "loNote": 52,
+      "hiNote": 60,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0001.wav",
+      "rootNote": 62,
+      "loNote": 61,
+      "hiNote": 64,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0002.wav",
+      "rootNote": 66,
+      "loNote": 65,
+      "hiNote": 68,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0003.wav",
+      "rootNote": 69,
+      "loNote": 69,
+      "hiNote": 71,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0004.wav",
+      "rootNote": 73,
+      "loNote": 72,
+      "hiNote": 75,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0005.wav",
+      "rootNote": 77,
+      "loNote": 76,
+      "hiNote": 79,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0006.wav",
+      "rootNote": 81,
+      "loNote": 80,
+      "hiNote": 82,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0007.wav",
+      "rootNote": 84,
+      "loNote": 83,
+      "hiNote": 86,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0008.wav",
+      "rootNote": 88,
+      "loNote": 87,
+      "hiNote": 90,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0009.wav",
+      "rootNote": 92,
+      "loNote": 91,
+      "hiNote": 127,
+      "loVel": 0,
+      "hiVel": 127
+    }
+  ]
+}

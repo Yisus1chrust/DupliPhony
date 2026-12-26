@@ -1,0 +1,86 @@
+{
+  "family": "clarinet",
+  "source": "clarinet",
+  "zones": [
+    {
+      "file": "zone_0000.wav",
+      "rootNote": 50,
+      "loNote": 44,
+      "hiNote": 52,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0001.wav",
+      "rootNote": 55,
+      "loNote": 53,
+      "hiNote": 58,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0002.wav",
+      "rootNote": 60,
+      "loNote": 59,
+      "hiNote": 62,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0003.wav",
+      "rootNote": 65,
+      "loNote": 63,
+      "hiNote": 68,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0004.wav",
+      "rootNote": 70,
+      "loNote": 69,
+      "hiNote": 72,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0005.wav",
+      "rootNote": 75,
+      "loNote": 73,
+      "hiNote": 78,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0006.wav",
+      "rootNote": 80,
+      "loNote": 79,
+      "hiNote": 82,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0007.wav",
+      "rootNote": 85,
+      "loNote": 83,
+      "hiNote": 88,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0008.wav",
+      "rootNote": 90,
+      "loNote": 89,
+      "hiNote": 92,
+      "loVel": 0,
+      "hiVel": 127
+    },
+    {
+      "file": "zone_0009.wav",
+      "rootNote": 95,
+      "loNote": 93,
+      "hiNote": 127,
+      "loVel": 0,
+      "hiVel": 127
+    }
+  ]
+}
