@@ -999,8 +999,8 @@ void DupliPhonyAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             }
 
             // 6. Output Trim + Soft-Knee + Brickwall Peak Limiter (-1.0 dBFS ceiling)
-            outL = outDcL.process (outL * smOutputTrim);   // 5 Hz master DC block
-            outR = outDcR.process (outR * smOutputTrim);
+            outL *= smOutputTrim;
+            outR *= smOutputTrim;
 
             constexpr float ceiling = 0.89125f; // -1.0 dBFS
             const float peakNow = std::max (std::abs (outL), std::abs (outR));
@@ -1010,8 +1010,11 @@ void DupliPhonyAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
                 : (1.0f - std::exp (-1.0f / (0.085f * sr)));
             limiterGain += (desiredGain - limiterGain) * limCoeff;
 
-            outL = std::clamp (fastTanh (outL * limiterGain * 1.02f) * ceiling, -ceiling, ceiling);
-            outR = std::clamp (fastTanh (outR * limiterGain * 1.02f) * ceiling, -ceiling, ceiling);
+            // 5 Hz master DC block after the soft-knee tanh: the saturator itself makes
+            // DC (odd-order products such as f + f - 2f), so blocking before it leaves
+            // that offset in the output. The hard clamp stays the very last stage.
+            outL = std::clamp (outDcL.process (fastTanh (outL * limiterGain * 1.02f) * ceiling), -ceiling, ceiling);
+            outR = std::clamp (outDcR.process (fastTanh (outR * limiterGain * 1.02f) * ceiling), -ceiling, ceiling);
         }
 
         chL[i] = outL;
